@@ -44,10 +44,10 @@ This plugin handles game presence through two paths:
 ## Requirements
 
 - macOS 14.0+
-- NotProton v1.2.0+
-- CrossOver 26.3+ (paid version only)
-- Rosetta 2 (FEX is only supported when using NotProton's plugin-pt3 patch which will be merged to main soon. Due to nature of our implementation, minimal or no changes from this project should be required to support it. This is true for every single implementation of a discord rpc bridge, not just this project)
-- Discord for Mac
+- NotProton v1.2.0+ (`v1.3.0+` for FEX support)
+- CrossOver 26.3+ or CrossOver Preview (tested with `20261111` FEX - ARM64)
+- Rosetta 2 or FEX - ARM64 (works natively on NotProton `v1.3.0+`)
+- Discord for Mac (also tested with Sunbird / Discord Phoenix)
 - Basically everything NotProton requires
 - `clang` and `mingw-w64` (only required when building from source)
 
@@ -140,4 +140,4 @@ Please report any issues you have when using it. Even positive reports are appre
 
 Code implementation and debugging were AI-assisted(Especially ones written in C), while all project documentation, specifications, and architecture design were thoroughly written or reviewed and maintained by me. Hermetic tests are used and vetted to ensure reliability across many edge cases and possible shortcomings. I also use reproducible and verifiable builds to ensure utmost safety and minimal danger in the event of failure.
 
-This project has only been verified to work on my own machines so far, an M1 mac mini and an M4 macbook air. Please create an issue if something goes wrong on your end.
+Verified on an M1 Mac mini and M4 MacBook Air across Rosetta 2, CrossOver `20261111` FEX - ARM64 (NotProton `1.3.0`), and Sunbird (Discord Phoenix) and regular discord client. Please create an issue if something goes wrong on your end.
