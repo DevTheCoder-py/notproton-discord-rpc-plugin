@@ -113,6 +113,10 @@ DISCORD_RPC_GAME_NAME="Skyrim Together" DISCORD_RPC_STEAM_APPID=489830 %command%
 DISCORD_RPC_DISABLE=1 %command%
 ```
 
+> [!TIP]
+> **Custom `socket_dir` (only needed for sandboxed/custom Discord clients or `arRPC`):**  
+> With your Discord client running, run `lsof -U | grep discord-ipc` to locate `discord-ipc-0` (e.g. `/Users/you/Library/Containers/com.example.DiscordClient/Data/tmp/discord-ipc-0`), then set `socket_dir = /Users/you/Library/Containers/.../Data/tmp` in `config.conf` (or `DISCORD_RPC_SOCKET_DIR="..." %command%`).
+
 ## Uninstallation
 
 ```bash
