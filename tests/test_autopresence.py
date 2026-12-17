@@ -16,7 +16,7 @@ import tempfile
 import time
 import sys
 
-def test_game(appid, expected_title, extra_env=None, expected_state=None, expected_art_substr="library_600x900.jpg"):
+def test_game(appid, expected_title, extra_env=None, expected_state=None, expected_art_substr="library_600x900.jpg", hashed_assets=()):
     with tempfile.TemporaryDirectory(dir="/tmp") as tmpdir:
         sock_path = os.path.join(tmpdir, "discord-ipc-0")
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -37,6 +37,11 @@ def test_game(appid, expected_title, extra_env=None, expected_state=None, expect
             os.makedirs(cache_dir, exist_ok=True)
             with open(os.path.join(cache_dir, "0123456789abcdef0123456789abcdef01234567.jpg"), "w") as f:
                 f.write("mock")
+            # Newer apps: Steam caches art as librarycache/<appid>/<sha1>/<file>
+            for rel in hashed_assets:
+                os.makedirs(os.path.join(cache_dir, os.path.dirname(rel)), exist_ok=True)
+                with open(os.path.join(cache_dir, rel), "w") as f:
+                    f.write("mock")
 
         # Set up environment pointing to fake discord socket and hermetic HOME
         env = dict(os.environ)
@@ -397,6 +402,14 @@ def main():
     test_game("205100", "Dishonored", extra_env={"NOTPROTON_DISCORD_ART": "header", "NOTPROTON_DISCORD_FORCE_AUTO": "1"}, expected_art_substr="header.jpg")
     test_game("205100", "Dishonored", extra_env={"NOTPROTON_DISCORD_ART": "logo", "NOTPROTON_DISCORD_FORCE_AUTO": "1"}, expected_art_substr="logo.png")
     test_game("205100", "Dishonored", extra_env={"NOTPROTON_DISCORD_ART": "icon", "NOTPROTON_DISCORD_FORCE_AUTO": "1"}, expected_art_substr="steamcommunity/public/images/apps/205100/")
+    # Test hashed library assets (newer apps 404 on the legacy flat URL)
+    H1, H2, H3 = "46dde62ef4c7f12193b0fbb56d7a5a553ec68ec2", "2115f81764d926edd8bf36ad837495c2adce1f10", "7d4ab50bd6073a912094cb2b17d0617415e002d3"
+    hashed = (f"{H1}/logo.png", f"{H2}/library_capsule.jpg", f"{H3}/library_header.jpg")
+    test_game("4150720", "Hashed Game", extra_env={"DISCORD_RPC_ARTWORK": "logo", "DISCORD_RPC_MODE": "fallback"}, expected_art_substr=f"/4150720/{H1}/logo.png", hashed_assets=hashed)
+    test_game("4150720", "Hashed Game", extra_env={"DISCORD_RPC_MODE": "fallback"}, expected_art_substr=f"/4150720/{H2}/library_capsule_2x.jpg", hashed_assets=hashed)
+    test_game("4150720", "Hashed Game", extra_env={"DISCORD_RPC_ARTWORK": "header", "DISCORD_RPC_MODE": "fallback"}, expected_art_substr=f"/4150720/{H3}/library_header.jpg", hashed_assets=hashed)
+    test_game("4150720", "Hashed Game", extra_env={"DISCORD_RPC_ARTWORK": "hero", "DISCORD_RPC_MODE": "fallback"}, expected_art_substr="/4150720/library_hero.jpg", hashed_assets=hashed)
+    test_game("4150720", "Hashed Game", extra_env={"DISCORD_RPC_MODE": "fallback"}, expected_art_substr=f"/4150720/{H1}/library_600x900_2x.jpg", hashed_assets=(f"{H1}/library_600x900.jpg", f"{H2}/library_capsule.jpg"))
     # Test new direct DISCORD_RPC_* names & install folder fallback
     test_game("205100", "Dishonored (Mod)", extra_env={"DISCORD_RPC_GAME_NAME": "Dishonored (Mod)", "DISCORD_RPC_MODE": "fallback", "DISCORD_RPC_SUBTITLE": "Co-op", "DISCORD_RPC_ARTWORK": "logo"}, expected_state="Co-op", expected_art_substr="logo.png")
     test_game(None, "My Non-Steam Game", extra_env={"STEAM_COMPAT_INSTALL_PATH": "/Users/test/Games/My Non-Steam Game", "DISCORD_RPC_MODE": "fallback"}, expected_art_substr=None)

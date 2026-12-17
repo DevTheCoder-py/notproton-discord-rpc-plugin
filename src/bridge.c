@@ -712,6 +712,15 @@ static bool get_game_name_for_appid(const char *appid, char *out_name, size_t ou
     return false;
 }
 
+static bool is_sha1_hex(const char *s)
+{
+    for (int i = 0; i < 40; ++i) {
+        char c = s[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+    }
+    return true;
+}
+
 static bool get_game_icon_hash(const char *appid, char *out_hash, size_t out_size)
 {
     char steam_root[1024] = {0};
@@ -726,27 +735,101 @@ static bool get_game_icon_hash(const char *appid, char *out_hash, size_t out_siz
     struct dirent *entry;
     while ((entry = readdir(d)) != NULL) {
         size_t len = strlen(entry->d_name);
-        if (len == 44 && strcmp(entry->d_name + 40, ".jpg") == 0) {
-            bool is_hex = true;
-            for (int i = 0; i < 40; ++i) {
-                char c = entry->d_name[i];
-                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
-                    is_hex = false;
-                    break;
-                }
-            }
-            if (is_hex) {
-                if (out_size > 40) {
-                    strncpy(out_hash, entry->d_name, 40);
-                    out_hash[40] = '\0';
-                    closedir(d);
-                    return true;
-                }
+        if (len == 44 && strcmp(entry->d_name + 40, ".jpg") == 0 && is_sha1_hex(entry->d_name)) {
+            if (out_size > 40) {
+                strncpy(out_hash, entry->d_name, 40);
+                out_hash[40] = '\0';
+                closedir(d);
+                return true;
             }
         }
     }
     closedir(d);
     return false;
+}
+
+// Newer Steam apps serve library art only from content-hashed paths
+// (<appid>/<sha1>/<file>); the legacy <appid>/<file> URL returns 404 for them.
+// The Steam client caches each asset under the same <sha1>/<file> layout in
+// appcache/librarycache/<appid>, so the cached directory name is the CDN hash.
+static bool find_hashed_art(const char *appid, const char *filename, char *out_hash, size_t out_size)
+{
+    char steam_root[1024] = {0};
+    resolve_steam_root(steam_root, sizeof(steam_root));
+    if (!steam_root[0] || !appid || !*appid || out_size <= 40) return false;
+
+    char dir_path[1088];
+    snprintf(dir_path, sizeof(dir_path), "%s/appcache/librarycache/%s", steam_root, appid);
+    DIR *d = opendir(dir_path);
+    if (!d) return false;
+
+    bool found = false;
+    time_t newest = 0;
+    struct dirent *entry;
+    while ((entry = readdir(d)) != NULL) {
+        if (strlen(entry->d_name) != 40 || !is_sha1_hex(entry->d_name)) continue;
+        char file_path[1200];
+        snprintf(file_path, sizeof(file_path), "%s/%s/%s", dir_path, entry->d_name, filename);
+        struct stat st;
+        if (stat(file_path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        // A stale cache can keep an old hash beside the current one: newest download wins.
+        if (!found || st.st_mtime > newest) {
+            memcpy(out_hash, entry->d_name, 40);
+            out_hash[40] = '\0';
+            newest = st.st_mtime;
+            found = true;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+#define STEAM_STORE_ASSETS_URL "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps"
+
+struct steam_art_file {
+    const char *cached; // name in librarycache/<appid>/<sha1>/
+    const char *remote; // name to request from the CDN under the same hash
+};
+
+static void resolve_steam_art_url(const char *appid, const char *art_pref, char *out, size_t out_size)
+{
+    // The cache keeps the 300x450 capsule; the CDN serves the 600x900 one as _2x.
+    static const struct steam_art_file cover[] = {
+        {"library_600x900.jpg", "library_600x900_2x.jpg"},
+        {"library_capsule.jpg", "library_capsule_2x.jpg"},
+    };
+    static const struct steam_art_file header[] = {
+        {"library_header.jpg", "library_header.jpg"},
+        {"header.jpg", "header.jpg"},
+    };
+    static const struct steam_art_file hero[] = {{"library_hero.jpg", "library_hero.jpg"}};
+    static const struct steam_art_file logo[] = {{"logo.png", "logo.png"}};
+
+    const struct steam_art_file *files = cover;
+    size_t count = sizeof(cover) / sizeof(cover[0]);
+    const char *legacy = "library_600x900.jpg";
+    if (art_pref && strcmp(art_pref, "header") == 0) {
+        files = header;
+        count = sizeof(header) / sizeof(header[0]);
+        legacy = "header.jpg";
+    } else if (art_pref && strcmp(art_pref, "hero") == 0) {
+        files = hero;
+        count = sizeof(hero) / sizeof(hero[0]);
+        legacy = "library_hero.jpg";
+    } else if (art_pref && strcmp(art_pref, "logo") == 0) {
+        files = logo;
+        count = sizeof(logo) / sizeof(logo[0]);
+        legacy = "logo.png";
+    }
+
+    char hash[41];
+    for (size_t i = 0; i < count; ++i) {
+        if (find_hashed_art(appid, files[i].cached, hash, sizeof(hash))) {
+            snprintf(out, out_size, STEAM_STORE_ASSETS_URL "/%s/%s/%s", appid, hash, files[i].remote);
+            return;
+        }
+    }
+    snprintf(out, out_size, STEAM_STORE_ASSETS_URL "/%s/%s", appid, legacy);
 }
 
 struct bridge_config {
@@ -1065,34 +1148,15 @@ static void *auto_presence_thread(void *arg)
         if (discord_fd >= 0 && (last_broadcast == 0 || (current_time - last_broadcast >= 30))) {
             char image_url[512] = {0};
             if (info->appid[0]) {
-                if (art_pref && strcmp(art_pref, "icon") == 0) {
-                    char icon_hash[64];
-                    if (get_game_icon_hash(info->appid, icon_hash, sizeof(icon_hash))) {
-                        snprintf(image_url, sizeof(image_url),
-                                 "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/%s/%s.jpg",
-                                 info->appid, icon_hash);
-                    } else {
-                        snprintf(image_url, sizeof(image_url),
-                                 "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/%s/library_600x900.jpg",
-                                 info->appid);
-                    }
-                } else if (art_pref && strcmp(art_pref, "header") == 0) {
+                char icon_hash[64];
+                if (art_pref && strcmp(art_pref, "icon") == 0 &&
+                    get_game_icon_hash(info->appid, icon_hash, sizeof(icon_hash))) {
                     snprintf(image_url, sizeof(image_url),
-                             "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/%s/header.jpg",
-                             info->appid);
-                } else if (art_pref && strcmp(art_pref, "hero") == 0) {
-                    snprintf(image_url, sizeof(image_url),
-                             "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/%s/library_hero.jpg",
-                             info->appid);
-                } else if (art_pref && strcmp(art_pref, "logo") == 0) {
-                    snprintf(image_url, sizeof(image_url),
-                             "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/%s/logo.png",
-                             info->appid);
+                             "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/%s/%s.jpg",
+                             info->appid, icon_hash);
                 } else {
-                    // Default: Official high-definition vertical cover art (600x900)
-                    snprintf(image_url, sizeof(image_url),
-                             "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/%s/library_600x900.jpg",
-                             info->appid);
+                    // header/hero/logo as configured; default (and icon without a cached hash) is 600x900 cover art.
+                    resolve_steam_art_url(info->appid, art_pref, image_url, sizeof(image_url));
                 }
             }
 
@@ -1219,7 +1283,8 @@ static void *auto_presence_thread(void *arg)
                         }
                     } else {
                         if (last_broadcast == 0) {
-                            log_bridge("[Auto-Presence] Broadcasted Discord presence: \"Playing %s\" with cover art and timer", info->game_name);
+                            log_bridge("[Auto-Presence] Broadcasted Discord presence: \"Playing %s\" (large_image: %s)",
+                                       info->game_name, large_img[0] ? large_img : "none");
                         }
                         last_broadcast = current_time;
                     }
