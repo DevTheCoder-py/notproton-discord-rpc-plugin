@@ -434,6 +434,7 @@ def test_native_rpc_handoff_resume():
         helper = f'''#!{sys.executable}
 import os, socket, time
 from pathlib import Path
+assert "CX_ROOT" not in os.environ, "CX_ROOT leaked into helper environment"
 port = int(os.environ["NOTPROTON_DISCORD_PORT"])
 token = os.environ["NOTPROTON_DISCORD_TOKEN"].encode()
 ctl = Path({ctl_dir!r})
@@ -479,6 +480,7 @@ int main(int argc, char **argv) {
         env["STEAM_COMPAT_APP_ID"] = "205100"
         env["DISCORD_RPC_FALLBACK_DELAY"] = "0"
         env["DYLD_INSERT_LIBRARIES"] = dylib_copy
+        env["CX_ROOT"] = "/tmp/fake-cross-over-root"
         env.pop("NOTPROTON_DISCORD_ACTIVE", None)
 
         proc = subprocess.Popen([fake_wine], env=env)

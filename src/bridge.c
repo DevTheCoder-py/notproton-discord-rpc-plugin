@@ -1588,6 +1588,8 @@ static void *bridge_thread_proc(void *arg)
         if (strncmp(var, "DYLD_INSERT_LIBRARIES=", 22) == 0 ||
             strncmp(var, "STEAM_DYLD_INSERT_LIBRARIES=", 28) == 0 ||
             strncmp(var, "NOTPROTON_GAME_LOADER=", 22) == 0 ||
+            // CrossOver 27 FEX/CrossArch hangs the helper when CX_ROOT is inherited.
+            strncmp(var, "CX_ROOT=", 8) == 0 ||
             strncmp(var, "NOTPROTON_DISCORD_PORT=", 23) == 0 ||
             strncmp(var, "NOTPROTON_DISCORD_TOKEN=", 24) == 0) {
             continue;
