@@ -447,11 +447,25 @@ static void json_escape(const char *src, char *dst, size_t dst_size)
 {
     size_t o = 0;
     for (size_t i = 0; src[i] && o + 2 < dst_size; ++i) {
-        if (src[i] == '\"' || src[i] == '\\') {
+        unsigned char c = (unsigned char)src[i];
+        if (c == '\"' || c == '\\') {
+            if (o + 3 > dst_size) break;
             dst[o++] = '\\';
-            dst[o++] = src[i];
-        } else if ((unsigned char)src[i] >= 32 && (unsigned char)src[i] <= 126) {
-            dst[o++] = src[i];
+            dst[o++] = (char)c;
+        } else if (c >= 32 && c <= 126) {
+            dst[o++] = (char)c;
+        } else if (c >= 0xC2 && c <= 0xF4) {
+            // Keep valid UTF-8 sequences (game titles can be non-ASCII).
+            size_t len = (c < 0xE0) ? 2 : (c < 0xF0 ? 3 : 4);
+            bool valid = true;
+            for (size_t k = 1; k < len; ++k) {
+                unsigned char cc = (unsigned char)src[i + k];
+                if (cc == 0 || (cc & 0xC0) != 0x80) { valid = false; break; }
+            }
+            if (valid && o + len + 1 <= dst_size) {
+                for (size_t k = 0; k < len; ++k) dst[o++] = src[i + k];
+                i += len - 1;
+            }
         }
     }
     dst[o] = '\0';

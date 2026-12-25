@@ -722,6 +722,8 @@ def main():
     test_oversized_frame_keeps_stream_aligned()
     # Test invalid AppID / client ID overrides are ignored
     test_invalid_ids_fall_back()
+    # Test non-ASCII titles survive JSON escaping
+    test_game("999777", "Pokémon Café", extra_env={"DISCORD_RPC_MODE": "fallback"})
     # Test disabled flags (both new and legacy)
     test_disabled({"DISCORD_RPC_DISABLE": "1"})
     test_disabled({"DISCORD_RPC_MODE": "native_only"})
