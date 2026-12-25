@@ -201,7 +201,7 @@ static bool is_system_process(const char *exe)
 {
     static const char *const ignored[] = {
         "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe",
-        "rpcss.exe", "explorer.exe", "conhost.exe", "tabtip.exe",
+        "rpcss.exe", "explorer.exe", "lsass.exe", "conhost.exe", "tabtip.exe",
         "wineboot.exe", "winemenubuilder.exe", "start.exe",
         "steam.exe", "notproton-discord.exe", "rundll32.exe",
         "dxsetup.exe", "vcredist_x86.exe", "vcredist_x64.exe",
